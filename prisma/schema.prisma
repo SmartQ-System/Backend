@@ -1,0 +1,229 @@
+// ==============================================
+// Prisma Schema for SmartQ Quiz Application
+// نظام الاختبارات التفاعلية
+// قاعدة البيانات: SQLite (تطوير) / PostgreSQL (إنتاج)
+// ==============================================
+
+generator client {
+    provider = "prisma-client-js"
+}
+
+datasource db {
+    provider  = "postgresql"
+    url       = env("DATABASE_URL")
+    directUrl = env("DIRECT_URL")
+}
+
+// =====================================================
+// User Model - جدول المستخدمين
+// =====================================================
+model User {
+    id           Int       @id @default(autoincrement())
+    email        String    @unique
+    passwordHash String    @map("password_hash")
+    name         String? // الاسم
+    avatar       String? // الصورة الرمزية
+    role         String    @default("student") // admin | student
+    isBanned     Boolean   @default(false) @map("is_banned")
+    timeoutUntil DateTime? @map("timeout_until")
+    createdAt    DateTime  @default(now()) @map("created_at")
+    updatedAt    DateTime  @updatedAt @map("updated_at")
+
+    // العلاقات
+    settings      Setting[]
+    questions     Question[]
+    categories    Category[]
+    playlists     Playlist[]
+    userProgress  UserProgress[]
+    refreshTokens RefreshToken[]
+
+    @@index([email])
+    @@index([role])
+    @@map("users")
+}
+
+// =====================================================
+// Category Model - جدول التصنيفات
+// =====================================================
+model Category {
+    id            Int      @id @default(autoincrement())
+    adminId       Int      @map("admin_id")
+    name          String // اسم التصنيف
+    description   String? // وصف التصنيف
+    questionCount Int      @default(0) @map("question_count") // عدد الأسئلة
+    createdAt     DateTime @default(now()) @map("created_at")
+    updatedAt     DateTime @updatedAt @map("updated_at")
+
+    // العلاقات
+    admin     User               @relation(fields: [adminId], references: [id], onDelete: Cascade)
+    questions QuestionCategory[]
+
+    @@unique([adminId, name])
+    @@index([adminId])
+    @@index([name])
+    @@map("categories")
+}
+
+// =====================================================
+// Level Model - جدول مستويات الصعوبة
+// =====================================================
+model Level {
+    id        Int      @id @default(autoincrement())
+    name      String   @unique // سهل، متوسط، صعب
+    nameEn    String   @map("name_en") // easy, intermediate, hard
+    order     Int      @default(0) // ترتيب العرض
+    color     String   @default("#22c55e") // لون المستوى
+    createdAt DateTime @default(now()) @map("created_at")
+
+    // العلاقات
+    questions Question[]
+
+    @@index([order])
+    @@map("levels")
+}
+
+// =====================================================
+// Question Model - جدول الأسئلة
+// =====================================================
+model Question {
+    id             Int      @id @default(autoincrement())
+    adminId        Int      @map("admin_id")
+    levelId        Int?     @map("level_id") // مستوى الصعوبة
+    questionNumber Int      @map("question_number")
+    questionText   String   @map("question_text")
+    correctAnswer  String   @map("correct_answer") // الإجابة الصحيحة
+    option2        String   @map("option_2")
+    option3        String   @map("option_3")
+    option4        String   @map("option_4")
+    createdAt      DateTime @default(now()) @map("created_at")
+    updatedAt      DateTime @updatedAt @map("updated_at")
+
+    // العلاقات
+    admin             User               @relation(fields: [adminId], references: [id], onDelete: Cascade)
+    level             Level?             @relation(fields: [levelId], references: [id], onDelete: SetNull)
+    categories        QuestionCategory[]
+    userProgress      UserProgress[]
+    playlistQuestions PlaylistQuestion[]
+
+    // فهارس للأداء
+    @@unique([adminId, questionNumber])
+    @@index([adminId])
+    @@index([levelId])
+    @@index([questionNumber])
+    @@map("questions")
+}
+
+// =====================================================
+// QuestionCategory - جدول العلاقة بين الأسئلة والتصنيفات
+// علاقة متعدد لمتعدد
+// =====================================================
+model QuestionCategory {
+    id         Int      @id @default(autoincrement())
+    questionId Int      @map("question_id")
+    categoryId Int      @map("category_id")
+    createdAt  DateTime @default(now()) @map("created_at")
+
+    // العلاقات
+    question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+    category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+    @@unique([questionId, categoryId])
+    @@index([questionId])
+    @@index([categoryId])
+    @@map("question_categories")
+}
+
+// =====================================================
+// Setting Model - جدول الإعدادات
+// =====================================================
+model Setting {
+    id              Int      @id @default(autoincrement())
+    userId          Int      @unique @map("user_id")
+    voiceId         String   @default("default") @map("voice_id")
+    questionColor   String   @default("#22c55e") @map("question_color")
+    backgroundColor String   @default("#1f2937") @map("background_color")
+    createdAt       DateTime @default(now()) @map("created_at")
+    updatedAt       DateTime @updatedAt @map("updated_at")
+
+    // العلاقات
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId])
+    @@map("settings")
+}
+
+// =====================================================
+// UserProgress Model - جدول تقدم الطلاب
+// =====================================================
+model UserProgress {
+    id         Int      @id @default(autoincrement())
+    userId     Int      @map("user_id")
+    questionId Int      @map("question_id")
+    isCorrect  Boolean  @map("is_correct")
+    answeredAt DateTime @default(now()) @map("answered_at")
+
+    // العلاقات
+    user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+    question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+    // منع تكرار الإجابة على نفس السؤال
+    @@unique([userId, questionId])
+    @@index([userId])
+    @@index([questionId])
+    @@map("user_progress")
+}
+
+// =====================================================
+// RefreshToken Model - جدول رموز التحديث
+// =====================================================
+model RefreshToken {
+    id        Int      @id @default(autoincrement())
+    userId    Int      @map("user_id")
+    token     String   @unique
+    expiresAt DateTime @map("expires_at")
+    createdAt DateTime @default(now()) @map("created_at")
+
+    // العلاقات
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId])
+    @@index([token])
+    @@index([expiresAt])
+    @@map("refresh_tokens")
+}
+
+// =====================================================
+// Playlist Model - جدول قوائم التشغيل
+// =====================================================
+model Playlist {
+    id          Int      @id @default(autoincrement())
+    title       String
+    description String?
+    icon        String?
+    adminId     Int      @map("admin_id")
+    createdAt   DateTime @default(now()) @map("created_at")
+    updatedAt   DateTime @updatedAt @map("updated_at")
+
+    // العلاقات
+    admin     User               @relation(fields: [adminId], references: [id], onDelete: Cascade)
+    questions PlaylistQuestion[]
+
+    @@index([adminId])
+    @@map("playlists")
+}
+
+model PlaylistQuestion {
+    id         Int      @id @default(autoincrement())
+    playlistId Int      @map("playlist_id")
+    questionId Int      @map("question_id")
+    order      Int      @default(0)
+    createdAt  DateTime @default(now()) @map("created_at")
+
+    // العلاقات
+    playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+    question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+    @@unique([playlistId, questionId])
+    @@index([playlistId])
+    @@map("playlist_questions")
+}
