@@ -217,5 +217,10 @@ process.on('SIGINT', async () => {
   process.exit(0);
 });
 
-// Start the server
-startServer();
+// Only start the server locally or on Render
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+// Export the Express API for Vercel Serverless Functions
+export default app;
